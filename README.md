@@ -17,7 +17,8 @@ pterodactyl between the cacti.
 - The sky changes every 10 points, and it slowly gets faster and tighter.
 - The game underneath keeps running, so pause it first.
 
-Install: copy the built `switch` folder to the root of your SD card, merging it
+Install: get the zip from the [latest release](../../releases/latest), unzip it, and
+copy the `switch` folder to the root of your SD card, merging it
 with the one there. Needs up-to-date Atmosphere, nx-ovlloader and Ultrahand.
 Remove: delete `/switch/.overlays/pteroflap.ovl`. The best score is in `/config/pteroflap`.
 
