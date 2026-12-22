@@ -39,10 +39,10 @@ include $(DEVKITPRO)/libnx/switch_rules
 #   of a homebrew executable (.nro). This is intended to be used for sysmodules.
 #   NACP building is skipped as well. #lib/Atmosphere-libs/libexosphere/source/pmic
 #---------------------------------------------------------------------------------
-APP_TITLE	:= Pixel Pet
-APP_AUTHOR	:= Pixel Pet
+APP_TITLE	:= Ptero Flap
+APP_AUTHOR	:= Ptero Flap
 APP_VERSION	:= 1.0.0
-TARGET		:= pixelpet
+TARGET		:= pteroflap
 BUILD		:= build
 SOURCES		:= source
 INCLUDES	:= source
@@ -70,7 +70,7 @@ CFLAGS += $(INCLUDE) -D__SWITCH__ -DAPP_VERSION="\"$(APP_VERSION)\"" -D_FORTIFY_
 #---------------------------------------------------------------------------------
 
 # Overlay UI config path
-UI_OVERRIDE_PATH := /config/pixelpet/
+UI_OVERRIDE_PATH := /config/pteroflap/
 CFLAGS += -DUI_OVERRIDE_PATH="\"$(UI_OVERRIDE_PATH)\""
 
 # Enable Widget

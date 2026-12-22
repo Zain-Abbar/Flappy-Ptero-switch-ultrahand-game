@@ -1,4 +1,4 @@
-name: Build Pixel Pet
+name: Build Ptero Flap
 on: [push, workflow_dispatch]
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
         run: make
       - uses: actions/upload-artifact@v4
         with:
-          name: pixelpet
+          name: pteroflap
           path: out/
           include-hidden-files: true   # overlays live in a dot folder
           if-no-files-found: error

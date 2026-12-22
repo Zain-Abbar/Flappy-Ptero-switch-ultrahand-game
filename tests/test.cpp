@@ -1,69 +1,82 @@
-// Build and run: g++ -std=c++20 -Isource tests/test.cpp -o /tmp/t && /tmp/t
-#include "scene.hpp"
-#include <cstdlib>
+// g++ -std=c++20 -O2 -Isource tests/test.cpp -o pterotest && ./pterotest
+#include "draw.hpp"
 #include <vector>
-using namespace pet;
+using namespace game;
 static int fails = 0;
 #define CHECK(x) do { if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); ++fails; } } while (0)
 
 struct Image {
-    std::vector<uint8_t> d = std::vector<uint8_t>(448 * 400 * 3, 2 * 17);
-    FILE* t = nullptr; int rects = 0; bool out = false;
-    void rect(int x, int y, int w, int h, scene::Rgb q) {
-        ++rects;
-        if (w < 0 || h < 0 || q.r > 15 || q.g > 15 || q.b > 15 || x < 0 || y < 0 || x + w > 448 || y + h > 400) out = true;
-        for (int j = std::max(y, 0); j < std::min(y + h, 400); ++j) for (int i = std::max(x, 0); i < std::min(x + w, 448); ++i) {
-            uint8_t* p = &d[(j * 448 + i) * 3]; p[0] = q.r * 17; p[1] = q.g * 17; p[2] = q.b * 17; }
-    }
-    void text(const char* s, int x, int y, int z, scene::Rgb q) { if (t) fprintf(t, "%d %d %d %d %d %d %s\n", x, y, z, q.r * 17, q.g * 17, q.b * 17, s); }
+    std::vector<uint8_t> d = std::vector<uint8_t>(W * H * 3); FILE* t = nullptr; int rects = 0; bool bad = false;
+    void rect(int x, int y, int w, int h, draw::Rgb q) {
+        ++rects; if (w <= 0 || h <= 0 || y < -60 || y + h > H + 40 || q.r > 15 || q.g > 15 || q.b > 15) { if (!bad) printf("bad rect %d %d %d %d\n", x, y, w, h); bad = true; }
+        for (int j = std::max(y, 0); j < std::min(y + h, H); ++j) for (int i = std::max(x, 0); i < std::min(x + w, W); ++i) {
+            uint8_t* p = &d[(j * W + i) * 3]; p[0] = q.r * 17; p[1] = q.g * 17; p[2] = q.b * 17; } }
+    void centre(const char* s, int x, int y, int z, draw::Rgb q) { if (t) fprintf(t, "%d %d %d %d %d %d %s\n", x, y, z, q.r * 17, q.g * 17, q.b * 17, s); }
 };
+// A simple player: flap when about to sink below the middle of the next gap.
+static bool wants(const Game& g) {
+    const Cactus* n = nullptr;
+    for (const Cactus& c : g.cacti) if (c.x > PX - 72 && (!n || c.x < n->x)) n = &c;
+    const float below = g.y - (n->top + n->gap / 2);
+    return (g.vy > 0 && below > 30) || (g.vy > -230 && below > 90);
+}
+static Game play(uint32_t seed, int target, float dt) {
+    Game g; reset(g, seed); press(g, seed);
+    while (g.state == State::Playing && g.score < target) { if (wants(g)) press(g, seed); advance(g, dt); }
+    return g;
+}
+// Is there any way through? Tries press / don't press ten times a second and keeps every
+// distinct survivor, so each survivor is a real playthrough. Returns the furthest score.
+static int solve(uint32_t seed, int target) {
+    Game g; reset(g, seed); press(g, seed);
+    std::vector<Game> now{g}, next; std::vector<uint8_t> seen;
+    int best = 0;
+    while (!now.empty() && best < target) {
+        next.clear(); seen.assign(160 * 80, 0);
+        for (const Game& from : now) for (int flap = 0; flap < 2; ++flap) {
+            Game n = from; if (flap) press(n, seed);
+            for (int i = 0; i < 12 && n.state == State::Playing; ++i) step(n);
+            if (n.state != State::Playing) continue;
+            uint8_t& cell = seen[std::clamp((int)(n.y / 5), 0, 159) * 80 + std::clamp((int)((n.vy + 450) / 20), 0, 79)];
+            if (!cell) { cell = 1; next.push_back(n); best = std::max(best, n.score); }
+        }
+        now.swap(next);
+    }
+    return best;
+}
+static void shot(const Game& g, const std::string& base) {
+    Image im; im.t = fopen((base + ".txt").c_str(), "w"); draw::frame(im, g); fclose(im.t);
+    FILE* f = fopen((base + ".ppm").c_str(), "wb"); fprintf(f, "P6 %d %d 255\n", W, H); fwrite(im.d.data(), 1, im.d.size(), f); fclose(f);
+}
 
 int main(int argc, char** argv) {
-    constexpr int64_t T = 1790000000;
-    const auto fresh = [&] { Pet p; tick(p, T); for (int i = 0; i < 10; ++i) feed(p); return p; };
-    { Pet p; tick(p, T); tick(p, T + 9999999); CHECK(p.stage == Stage::Egg && p.sulk == 0 && p.hunger == 80); }
-    { Pet p = fresh(); CHECK(p.stage == Stage::Baby); }
-    { Pet a = fresh(), b = a; tick(a, T + 36000); for (int i = 1; i <= 36000; ++i) tick(b, T + i);   // one jump == every second
-      CHECK(a.hunger == b.hunger && a.energy == b.energy && a.mess == b.mess && a.last == b.last); }
-    { Pet p = fresh(); tick(p, T - 5000); CHECK(p.hunger == 80 && p.last == T - 5000); }              // clock moved back
-    { Pet p = fresh(); tick(p, 0); tick(p, -1); CHECK(p.last == T && p.hunger == 80); }               // no clock
-    { Pet p = fresh(); tick(p, T + 10LL * 365 * 86400); CHECK(p.ageMinutes == MAX_AWAY_MINUTES && p.sulk == 3 && isAdult(p));
-      printf("ignored for years: %s, care %.0f\n", stageName(p.stage), p.care); }
-    { for (int every : {4, 12, 24, 0}) { Pet p = fresh();                                             // hours between visits
-        for (int h = 1; h <= 97; ++h) { tick(p, T + h * 3600LL); if (every && h % every == 0) { if (p.energy < 35) p.asleep = true; else p.asleep = false;
-            for (int i = 0; i < 4; ++i) { bool z = p.asleep; p.asleep = false; feed(p); if (p.fun < 90) play(p); p.asleep = z; } wash(p); } }
-        printf("cared for every %2d h: %s, care %.0f\n", every, stageName(p.stage), p.care); CHECK(isAdult(p));
-        CHECK(p.stage == (every == 0 ? Stage::Ghost : every == 24 ? Stage::Rocky : Stage::Bloom)); } }
-    { Pet p = fresh(); p.asleep = true; CHECK(feed(p) == Act::Refuse); }
-    { Pet p = fresh(), q; tick(p, T + 90000); CHECK(save(p, "/tmp/pp.sav")); CHECK(load(q, "/tmp/pp.sav"));
-      CHECK(q.last == p.last && q.stage == p.stage && q.mess == p.mess && abs(q.hunger - p.hunger) < .011);
-      CHECK(save(p, "/tmp/pp.sav"));
-      rename("/tmp/pp.sav", "/tmp/pp.sav.tmp"); CHECK(load(q, "/tmp/pp.sav"));                        // crash between remove and rename
-      FILE* f = fopen("/tmp/pp.sav", "wb"); fputs("pixelpet 1\nstage 3\nhun", f); fclose(f);
-      CHECK(load(q, "/tmp/pp.sav") && q.stage == p.stage);                                            // half-written main
-      remove("/tmp/pp.sav.tmp"); q = Pet{}; CHECK(!load(q, "/tmp/pp.sav") && q.stage == Stage::Egg);
-      for (int s = 0; s < 3000; ++s) { srand(s); f = fopen("/tmp/pp.sav", "wb"); write(p, "/tmp/pp2");   // corrupted saves stay in range
-        FILE* g = fopen("/tmp/pp2", "rb"); int ch; while ((ch = fgetc(g)) != EOF) fputc(rand() % 40 ? ch : 32 + rand() % 95, f); fclose(g); fclose(f);
-        Pet r; if (load(r, "/tmp/pp.sav")) { CHECK(r.hunger >= 0 && r.hunger <= 100 && (int)r.stage <= 5 && r.mess <= 3); tick(r, T + 100000); } } }
-    int worst = 0;                                                                                     // every frame of every state stays on screen
-    for (int s = 0; s < 6; ++s) for (int a = 0; a < 8; ++a) for (int z = 0; z < 2; ++z) for (int t = 0; t < 4000; t += 37) {
-        Pet p; p.stage = (Stage)s; p.asleep = z; p.mess = 3; Image im; scene::draw(im, 0, 0, p, t, t % 24, (Act)a, t);
-        if (im.out) { printf("off screen: stage %d act %d t %d\n", s, a, t); ++fails; } worst = std::max(worst, im.rects); }
-    printf("most rectangles in one frame: %d; pet state: %zu bytes\n", worst, sizeof(Pet));
-
+    int beaten = 0, worst = 1 << 30;
+    for (uint32_t s = 1; s <= 400; ++s) { const Game g = play(s * 7919, 150, 1 / 60.0f); beaten += g.score >= 150; worst = std::min(worst, g.score); }
+    printf("bot reached 150 points in %d of 400 games (worst: %d)\n", beaten, worst); CHECK(beaten >= 360);
+    { int n = 0; for (uint32_t s = 1; s <= 150; ++s) n += solve(s * 7919, 150) >= 150; printf("a route exists to 150 points in %d of 150 courses\n", n); CHECK(n == 150); }
+    { int n = 0; for (uint32_t s = 1; s <= 100; ++s) n += play(s * 104729, 100, 1 / 30.0f).score >= 100; printf("at 30 fps: %d of 100 reached 100\n", n); CHECK(n >= 95); }
+    { Game a, b; reset(a, 5); reset(b, 5); press(a, 5); press(b, 5);                         // same result at any frame rate
+      for (int i = 0; i < 24; ++i) step(a); for (int i = 0; i < 24; ++i) step(b); CHECK(a.y == b.y);
+      Game c; reset(c, 5); press(c, 5); for (int i = 0; i < 12; ++i) advance(c, 1 / 60.0f + 1e-7f); CHECK(std::abs(c.y - a.y) < 6); }
+    { Game g; reset(g, 3); press(g, 3); for (int i = 0; i < 600; ++i) advance(g, 1 / 60.0f); CHECK(g.state == State::Dead && g.score == 0); // no input: falls
+      CHECK(g.y <= GROUND); press(g, 9); CHECK(g.state == State::Ready); }
+    { Game g; reset(g, 3); press(g, 3); for (int i = 0; i < 2000 && g.state == State::Playing; ++i) { press(g, 3); advance(g, 1 / 60.0f); }
+      CHECK(g.state == State::Dead); }                                                        // mashing can't skip over cacti
+    { Game g; reset(g, 3); press(g, 3); advance(g, 2.0f); CHECK(g.state == State::Paused); const float y = g.y; advance(g, .1f); CHECK(g.y == y);
+      press(g, 3); CHECK(g.state == State::Playing); }
+    { Game g = play(11, 5, 1 / 60.0f); g.vy = 600; while (g.state != State::Dead) advance(g, 1 / 60.0f); press(g, 1); CHECK(g.state == State::Dead); CHECK(g.best >= 5 && g.newBest); }
+    { const std::string p = "/tmp/ptero_best.txt"; remove((p + ".tmp").c_str()); CHECK(saveBest(42, p) && saveBest(43, p) && loadBest(p) == 43);
+      rename(p.c_str(), (p + ".tmp").c_str()); CHECK(loadBest(p) == 43); remove((p + ".tmp").c_str());
+      FILE* f = fopen(p.c_str(), "w"); fputs("ptero 99999 1", f); fclose(f); CHECK(loadBest(p) == 0); }
+    int most = 0;
+    for (uint32_t s = 1; s <= 12; ++s) { Game g; reset(g, s * 31); press(g, s);
+        for (int i = 0; i < 3000; ++i) { if (g.state == State::Playing && g.score < 45 && wants(g)) press(g, s); advance(g, 1 / 60.0f);
+            if (i % 5 == 0) { Image im; draw::frame(im, g); most = std::max(most, im.rects); if (im.bad) { ++fails; break; } } } }
+    printf("most rectangles in one frame: %d; game state: %zu bytes\n", most, sizeof(Game));
     if (argc > 1) {
-        struct Shot { Stage s; float h, f, e; int mess, sulk; bool z; int hour; Act a; int t; int day; };
-        const Shot shots[] = {
-            {Stage::Egg,80,80,100,0,0,false,10,Act::Warm,100,0}, {Stage::Baby,70,85,90,0,0,false,12,Act::Feed,400,0},
-            {Stage::Kid,75,60,80,1,0,false,19,Act::Play,250,2},  {Stage::Bloom,90,85,80,0,0,false,14,Act::None,0,5},
-            {Stage::Rocky,40,50,60,2,2,false,17,Act::None,0,6},  {Stage::Ghost,60,30,70,1,0,false,23,Act::None,0,8},
-            {Stage::Bloom,60,55,30,0,0,true,22,Act::None,0,5},   {Stage::Kid,60,55,80,0,0,false,9,Act::Wash,600,3},
-            {Stage::Ghost,10,30,50,3,0,false,12,Act::None,0,9}};
-        int n = 0;
-        for (const Shot& q : shots) { Pet p; p.stage = q.s; p.hunger = q.h; p.fun = q.f; p.energy = q.e; p.mess = q.mess; p.sulk = q.sulk; p.asleep = q.z;
-            p.ageMinutes = q.day * 1440; p.warmth = 4; Image im; std::string b = std::string(argv[1]) + "/" + std::to_string(n++);
-            im.t = fopen((b + ".txt").c_str(), "w"); scene::draw(im, 0, 0, p, 1000, q.hour, q.a, q.t); fclose(im.t);
-            FILE* f = fopen((b + ".ppm").c_str(), "wb"); fprintf(f, "P6 448 400 255\n"); fwrite(im.d.data(), 1, im.d.size(), f); fclose(f); }
+        const std::string d = std::string(argv[1]) + "/"; Game g; reset(g, 77); g.best = 27; for (int i = 0; i < 70; ++i) step(g); shot(g, d + "0");
+        const int at[] = {3, 13, 23, 33}; for (int i = 0; i < 4; ++i) { g = play(77 + i, at[i], 1 / 60.0f); for (int k = 0; k < 24 + i * 9; ++k) { if (wants(g)) press(g, 1); advance(g, 1 / 60.0f); } g.sky = i; shot(g, d + std::to_string(i + 1)); }
+        g = play(78, 13, 1 / 60.0f); g.sky = 1; while (g.state != State::Dead) advance(g, 1 / 60.0f); for (int i = 0; i < 90; ++i) step(g); shot(g, d + "5");
     }
     puts(fails ? "FAILED" : "all passed"); return fails != 0;
 }
