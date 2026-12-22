@@ -1,7 +1,17 @@
 # Ptero Flap
 
 A one-button flying game that opens over any game on a modded Switch. Guide the
-pterodactyl between the cacti. **Not yet run on a real console.**
+pterodactyl between the cacti.
+
+![Flying toward the first cacti](screenshots/flying.jpg)
+
+| Mid-run | Game over |
+|---|---|
+| ![Flying with a score of 6](screenshots/score.jpg) | ![Game over screen showing the score and best score](screenshots/game-over.jpg) |
+
+*Screenshots from a real Switch.*
+
+## Playing
 
 - **A**, **Up**, **ZR** or a tap: flap. **B**: leave.
 - The sky changes every 10 points, and it slowly gets faster and tighter.
