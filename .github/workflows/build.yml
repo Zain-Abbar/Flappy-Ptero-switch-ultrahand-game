@@ -1,0 +1,23 @@
+name: Build Pixel Pet
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the overlay library (fixed version)
+        run: |
+          git init -q lib/libultrahand
+          cd lib/libultrahand
+          git fetch -q --depth 1 https://github.com/ppkantorski/libultrahand 7572558d23537a983711b99686fe1f6f5782467c
+          git checkout -q FETCH_HEAD
+      - name: Build
+        run: make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pixelpet
+          path: out/
+          if-no-files-found: error

@@ -1,0 +1,8 @@
+build/
+out/
+lib/
+*.elf
+*.nacp
+*.ovl
+*.map
+*.lst
