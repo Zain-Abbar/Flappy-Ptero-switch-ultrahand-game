@@ -20,4 +20,5 @@ jobs:
         with:
           name: pixelpet
           path: out/
+          include-hidden-files: true   # overlays live in a dot folder
           if-no-files-found: error
