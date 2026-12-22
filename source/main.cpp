@@ -1,5 +1,6 @@
 // Pixel Pet - a virtual pet overlay for Ultrahand / nx-ovlloader.
 // Licensed under GPLv2, like the overlay library it builds on.
+#define TESLA_INIT_IMPL   // this file provides the library's startup code
 #include <exception_wrap.hpp>
 #include <ultra.hpp>
 #include <tesla.hpp>

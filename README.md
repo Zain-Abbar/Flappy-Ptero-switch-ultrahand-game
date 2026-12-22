@@ -2,7 +2,7 @@
 
 A virtual pet you can open over any game on a modded Switch.
 
-**Status: not yet built or run on a real console.** The pet rules and drawing
+**Status: not yet run on a real console.** The pet rules and drawing
 are tested on a PC. Back up your SD card before trying the first build.
 
 ## Requirements
