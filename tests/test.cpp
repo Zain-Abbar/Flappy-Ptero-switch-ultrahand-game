@@ -63,13 +63,26 @@ int main(int argc, char** argv) {
     { Game g; reset(g, 3); press(g, 3); for (int i = 0; i < 2000 && g.state == State::Playing; ++i) { press(g, 3); advance(g, 1 / 60.0f); }
       CHECK(g.state == State::Dead); }                                                        // mashing can't skip over cacti
     { Game g; reset(g, 3); press(g, 3); advance(g, 2.0f); CHECK(g.state == State::Paused); const float y = g.y; advance(g, .1f); CHECK(g.y == y);
-      press(g, 3); CHECK(g.state == State::Playing); }
+      press(g, 3); CHECK(g.state == State::Paused && g.resume > 0);                             // counts down, then carries on
+      for (int i = 0; i < 85; ++i) advance(g, 1 / 60.0f); CHECK(g.state == State::Paused && g.y == y);
+      for (int i = 0; i < 8; ++i) advance(g, 1 / 60.0f); CHECK(g.state == State::Playing); }
+    { Game g = play(4, 2, 1 / 60.0f); const Game was = g; togglePause(g); CHECK(g.state == State::Paused);
+      for (int i = 0; i < 600; ++i) advance(g, 1 / 60.0f); CHECK(g.y == was.y && g.vy == was.vy && g.scroll == was.scroll && g.cacti[0].x == was.cacti[0].x);
+      togglePause(g); CHECK(g.resume > 0); togglePause(g); CHECK(g.state == State::Paused && g.resume == 0);  // plus again cancels the countdown
+      togglePause(g); advance(g, 2.0f); CHECK(g.state == State::Paused && g.resume == 0);        // hiding does too
+      Game r; reset(r, 1); togglePause(r); CHECK(r.state == State::Ready);
+      while (g.state != State::Dead) { g.state = State::Playing; advance(g, 1 / 60.0f); } togglePause(g); CHECK(g.state == State::Dead); }
+    { Game g; g.best = 14; reset(g, 1); CHECK(unlockedCount(14) == 3); browse(g, 1); browse(g, 1); CHECK(g.skin == 2);
+      browse(g, 1); CHECK(g.browse == 3 && g.skin == 2); press(g, 1); CHECK(g.state == State::Playing && g.skin == 2);  // locked: fly as the last one
+      browse(g, 1); CHECK(g.skin == 2);                                                         // not mid-run
+      g.score = 31; g.y = GROUND; step(g); CHECK(g.unlocked == 2 && g.best == 31); reset(g, 2); CHECK(g.skin == 2 && g.browse == 2 && g.unlocked == 0);
+      browse(g, -3); CHECK(g.browse == 7 && g.skin == 2); CHECK(!isUnlocked(-1, 999) && !isUnlocked(SKIN_COUNT, 999)); }
     { Game g = play(11, 5, 1 / 60.0f); g.vy = 600; while (g.state != State::Dead) advance(g, 1 / 60.0f); press(g, 1); CHECK(g.state == State::Dead); CHECK(g.best >= 5 && g.newBest); }
     { const std::string p = "/tmp/ptero_best.txt"; remove((p + ".tmp").c_str()); CHECK(saveBest(42, p) && saveBest(43, p) && loadBest(p) == 43);
       rename(p.c_str(), (p + ".tmp").c_str()); CHECK(loadBest(p) == 43); remove((p + ".tmp").c_str());
       FILE* f = fopen(p.c_str(), "w"); fputs("ptero 99999 1", f); fclose(f); CHECK(loadBest(p) == 0); }
     int most = 0;
-    for (uint32_t s = 1; s <= 12; ++s) { Game g; reset(g, s * 31); press(g, s);
+    for (uint32_t s = 1; s <= 12; ++s) { Game g; g.best = 999; g.skin = s % SKIN_COUNT; reset(g, s * 31); { Image im; for (int b = 0; b < SKIN_COUNT; ++b) { browse(g, 1); draw::frame(im, g); } if (im.bad) ++fails; } g.skin = s % SKIN_COUNT; press(g, s);
         for (int i = 0; i < 3000; ++i) { if (g.state == State::Playing && g.score < 45 && wants(g)) press(g, s); advance(g, 1 / 60.0f);
             if (i % 5 == 0) { Image im; draw::frame(im, g); most = std::max(most, im.rects); if (im.bad) { ++fails; break; } } } }
     printf("most rectangles in one frame: %d; game state: %zu bytes\n", most, sizeof(Game));
@@ -77,6 +90,10 @@ int main(int argc, char** argv) {
         const std::string d = std::string(argv[1]) + "/"; Game g; reset(g, 77); g.best = 27; for (int i = 0; i < 70; ++i) step(g); shot(g, d + "0");
         const int at[] = {3, 13, 23, 33}; for (int i = 0; i < 4; ++i) { g = play(77 + i, at[i], 1 / 60.0f); for (int k = 0; k < 24 + i * 9; ++k) { if (wants(g)) press(g, 1); advance(g, 1 / 60.0f); } g.sky = i; shot(g, d + std::to_string(i + 1)); }
         g = play(78, 13, 1 / 60.0f); g.sky = 1; while (g.state != State::Dead) advance(g, 1 / 60.0f); for (int i = 0; i < 90; ++i) step(g); shot(g, d + "5");
+        for (int k = 0; k < SKIN_COUNT; ++k) { Game q; q.best = 999; q.skin = k; reset(q, 77); press(q, 1); for (int i = 0; i < 40 + k % 3 * 12; ++i) step(q); q.vy = k % 2 ? -150 : 60; shot(q, d + "s" + std::to_string(k)); }
+        Game q; q.best = 14; q.skin = 2; reset(q, 77); for (int i = 0; i < 70; ++i) step(q); shot(q, d + "p0"); browse(q, 1); shot(q, d + "p1");
+        q = play(77, 8, 1 / 60.0f); togglePause(q); shot(q, d + "p2"); togglePause(q); shot(q, d + "p3");
+        q = play(78, 23, 1 / 60.0f); q.best = 14; q.sky = 2; while (q.state != State::Dead) advance(q, 1 / 60.0f); for (int i = 0; i < 90; ++i) step(q); shot(q, d + "p4");
     }
     puts(fails ? "FAILED" : "all passed"); return fails != 0;
 }

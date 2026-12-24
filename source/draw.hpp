@@ -27,36 +27,89 @@ inline constexpr const char* WING_DOWN[10] = {
     "...wwwww........", "..vwwww.........", ".vvww...........", ".vv............."};
 
 template <class C, class F> void cells(C& c, const char* const* rows, int n, float x, float y, int px, float slope, F colour) {
-    // Vertical runs, each column nudged up or down to tilt the ptero
+    // Vertical runs of one colour, each column nudged up or down to tilt the ptero
+    const auto same = [](Rgb a, Rgb b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
     for (int col = 0; rows[0][col]; ++col) {
         for (int r = 0; r < n;) {
-            const char ch = rows[r][col]; int e = r + 1;
-            while (e < n && rows[e][col] == ch) ++e;
-            if (ch != '.') c.rect((int)(x + col * px), (int)(y + r * px + (x + col * px - PX) * slope), px, (e - r) * px, colour(ch));
+            if (rows[r][col] == '.') { ++r; continue; }
+            const Rgb q = colour(rows[r][col], r, col); int e = r + 1;
+            while (e < n && rows[e][col] != '.' && same(q, colour(rows[e][col], e, col))) ++e;
+            c.rect((int)(x + col * px), (int)(y + r * px + (x + col * px - PX) * slope), px, (e - r) * px, q);
             r = e;
         }
     }
 }
 
+struct Look { Rgb body, shade, belly, beak, crest, wing, wingShade, eye, ink; };
+inline constexpr Look LOOKS[SKIN_COUNT] = {
+    {{13,6,7},  {9,4,6},   {15,11,9},  {15,12,4}, {15,5,4},   {15,8,8},   {10,4,7},  {3,1,3},   {3,1,3}},    // Rosie
+    {{4,8,14},  {3,5,10},  {11,14,15}, {15,10,4}, {15,14,6},  {6,12,15},  {3,7,12},  {1,1,4},   {1,2,5}},    // Azure
+    {{5,11,5},  {3,7,4},   {11,14,7},  {15,13,8}, {15,6,10},  {7,13,6},   {4,9,5},   {1,3,2},   {1,3,3}},    // Prickle
+    {{14,6,2},  {9,3,2},   {15,12,5},  {5,3,3},   {15,14,5},  {15,9,2},   {13,4,2},  {15,15,10},{4,1,1}},    // Ember
+    {{14,14,12},{9,9,9},   {5,5,7},    {15,15,13},{11,11,10}, {14,14,13}, {9,9,9},   {15,4,4},  {2,2,4}},    // Bones
+    {{10,11,13},{6,7,9},   {12,13,14}, {13,13,14},{15,5,4},   {9,11,13},  {6,7,10},  {4,15,15}, {2,3,5}},    // Robo
+    {{15,12,3}, {11,7,2},  {15,15,10}, {15,14,9}, {15,15,12}, {15,13,4},  {12,9,2},  {5,2,1},   {5,3,1}},    // Goldie
+    {{15,15,15},{11,11,13},{15,15,15}, {15,14,8}, {15,15,15}, {15,15,15}, {11,11,13},{2,1,4},   {3,1,5}}};   // Prism
+
+inline Rgb rainbow(int i) {
+    static constexpr Rgb R[] = {{15,5,6},{15,9,4},{15,14,5},{7,14,6},{5,13,14},{7,9,15},{12,7,15},{15,6,12}};
+    return R[((i % 8) + 8) % 8];
+}
+
 template <class C> void ptero(C& c, const Game& g) {
     constexpr int p = 3;
-    const bool dead = g.state == State::Dead;
-    const float slope = std::clamp(g.vy / 1300, -0.28f, 0.5f) * (g.state == State::Ready ? 0 : 1);
+    const bool dead = g.state == State::Dead, ready = g.state == State::Ready;
+    const int skin = ready ? g.browse : g.skin;
+    const bool hidden = ready && !isUnlocked(skin, g.best);              // a locked skin shows as a silhouette
+    const Look& k = LOOKS[skin];
+    const float slope = ready ? 0 : std::clamp(g.vy / 1300, -0.28f, 0.5f);
     const float x = PX - 12 * p, y = g.y - 5 * p;
     int frame = g.sinceFlap < .09f ? 2 : g.sinceFlap < .17f ? 1 : g.sinceFlap < .3f ? 0 : g.vy > 150 ? 0 : 1;
-    if (g.state == State::Ready) frame = (int)(g.clock * 6) % 4 == 3 ? 1 : (int)(g.clock * 6) % 4;
+    if (ready) frame = (int)(g.clock * 6) % 4 == 3 ? 1 : (int)(g.clock * 6) % 4;
     const char* const* wing = frame == 0 ? WING_UP : frame == 1 ? WING_MID : WING_DOWN;
     const int wn = frame == 0 ? 11 : frame == 1 ? 5 : 10;
     const float wx = x - (frame == 1 ? 3 : 1) * p, wy = y + (frame == 0 ? -4 : frame == 1 ? 3 : 5) * p;
-    const Rgb ink{3, 1, 3};
+    const int tick = (int)(g.clock * 10);
+
+    if (skin == 3 && !hidden && !dead) for (int i = 0; i < 6; ++i) {     // Ember leaves sparks
+        const int t = (tick * 2 + i * 5) % 30, q = 7 - t / 5;
+        c.rect((int)(x - 4 - t * 2), (int)(y + 14 + i * 7 % 13 - t * slope * 2), q, q, t < 10 ? Rgb{15,14,6} : t < 20 ? Rgb{15,9,3} : Rgb{12,4,3});
+    }
+
+    const Rgb ink = hidden ? Rgb{2,1,4} : k.ink;
+    const auto dark = [&](char, int, int) { return ink; };
+    const auto body = [&](char ch, int r, int col) -> Rgb {
+        if (hidden) return ink;
+        if (ch == 'e') return dead ? Rgb{15,15,15} : k.eye;
+        if (ch == 'k') return k.beak;
+        if (ch == 'c') return k.crest;
+        if (skin == 2 && ch == 'b' && (r * 3 + col) % 5 == 0) return {13,15,10};          // spines
+        if (skin == 4 && ch != 'd' && col < 12 && col % 3 == 2) return k.belly;           // gaps between ribs
+        if (skin == 5 && ch == 'b' && col == 9) return k.shade;                           // panel line
+        if (skin == 7 && ch != 'd') return rainbow((col + tick) / 3);
+        return ch == 'd' ? k.shade : ch == 'l' ? k.belly : k.body;
+    };
+    const auto wings = [&](char ch, int r, int col) -> Rgb {
+        if (hidden) return ink;
+        if (skin == 2 && (r * 3 + col * 2) % 7 == 0) return {13,15,10};
+        if (skin == 3 && ch == 'w' && (frame == 2 ? r > 6 : col < 5)) return {15,14,6};   // hot wing tips
+        if (skin == 4) return (r + col) % 4 == 0 || ch == 'v' ? k.wing : k.belly;         // finger bones
+        if (skin == 5 && (col + r) % 5 == 0) return k.wingShade;
+        if (skin == 7) return ch == 'v' ? k.wingShade : rainbow((col + r + tick) / 3 + 3);
+        return ch == 'v' ? k.wingShade : k.wing;
+    };
     static constexpr int off[4][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}};
-    const auto dark = [&](char) { return ink; };
-    for (auto& o : off) cells(c, BODY, 9, x + o[0], y + o[1], p, slope, dark);
-    cells(c, BODY, 9, x, y, p, slope, [&](char k) -> Rgb {
-        switch (k) { case 'd': return {9,4,6}; case 'l': return {15,11,9}; case 'k': return {15,12,4};
-                     case 'c': return {15,5,4}; case 'e': return dead ? Rgb{15,15,15} : ink; default: return {13,6,7}; } });
-    for (auto& o : off) cells(c, wing, wn, wx + o[0], wy + o[1], p, slope, dark);
-    cells(c, wing, wn, wx, wy, p, slope, [&](char k) -> Rgb { return k == 'v' ? Rgb{10,4,7} : Rgb{15,8,8}; });
+    if (!hidden) for (auto& o : off) cells(c, BODY, 9, x + o[0], y + o[1], p, slope, dark);
+    cells(c, BODY, 9, x, y, p, slope, body);
+    if (!hidden) for (auto& o : off) cells(c, wing, wn, wx + o[0], wy + o[1], p, slope, dark);
+    cells(c, wing, wn, wx, wy, p, slope, wings);
+
+    if (skin >= 6 && !hidden && !dead) for (int i = 0; i < 4; ++i) {     // Goldie and Prism twinkle
+        const int t = (tick + i * 4) % 16;
+        if (t > 3) continue;
+        const int sx = (int)x + (i * 37 + tick / 16 * 23) % 84, sy = (int)y - 14 + (i * 19 + tick / 16 * 11) % 50, q = t == 0 || t == 3 ? 2 : 4;
+        c.rect(sx - q, sy, q * 2 + 2, 2, {15,15,15}); c.rect(sx, sy - q, 2, q * 2 + 2, {15,15,15});
+    }
 }
 
 struct Sky { Rgb top, mid, low, sun, far, near; };
@@ -110,6 +163,8 @@ template <class C> void cactus(C& c, const Cactus& k, bool hanging, bool night) 
         }
     });
 }
+
+constexpr int SKIN_Y = 480, SKIN_H = 84;
 
 // The canvas needs rect(x,y,w,h,Rgb) and centre(text,cx,y,size,Rgb).
 template <class C> void frame(C& c, const Game& g) {
@@ -168,17 +223,37 @@ template <class C> void frame(C& c, const Game& g) {
         card(118, 100);
         c.centre("Ptero Flap", W / 2, 164, 36, gold);
         snprintf(s, sizeof s, "Best: %d", g.best); c.centre(s, W / 2, 198, 20, soft);
-        c.centre("Press A or tap to fly", W / 2, 430, 22, night ? white : Rgb{3,1,4});
+        c.centre("Press A or tap to fly", W / 2, 404, 22, night ? white : Rgb{3,1,4});
+        // Skin picker. SKIN_Y and SKIN_H are also its touch area.
+        const bool open = isUnlocked(g.browse, g.best);
+        card(SKIN_Y, SKIN_H);
+        c.centre(open ? SKINS[g.browse].name : "???", W / 2, SKIN_Y + 38, 26, open ? white : soft);
+        if (open) snprintf(s, sizeof s, "Skin %d of %d", g.browse + 1, SKIN_COUNT);
+        else      snprintf(s, sizeof s, "Score %d to unlock", SKINS[g.browse].need);
+        c.centre(s, W / 2, SKIN_Y + 66, 18, open ? soft : gold);
+        for (int i = 0; i < 6; ++i) {                                    // arrows
+            c.rect(78 + i * 4, SKIN_Y + 40 - i * 4, 4, 8 + i * 8, gold);
+            c.rect(366 - i * 4, SKIN_Y + 40 - i * 4, 4, 8 + i * 8, gold);
+        }
     } else if (g.state == State::Paused) {
         digits(c, g.score, W / 2, 48, 11, white);
-        card(240, 96);
-        c.centre("Paused", W / 2, 284, 32, white); c.centre("Press A or tap to carry on", W / 2, 316, 19, soft);
+        if (g.resume > 0) digits(c, std::min(3, (int)(g.resume / COUNTDOWN * 3) + 1), W / 2, 250, 20, gold);
+        else {
+            card(240, 96);
+            c.centre("Paused", W / 2, 284, 32, white); c.centre("Press + or A to carry on", W / 2, 316, 19, soft);
+        }
     } else if (g.sinceDeath > .45f) {
-        card(170, 226);
+        card(170, 260);
         c.centre(g.newBest ? "New best!" : "Ouch!", W / 2, 214, 32, g.newBest ? gold : white);
         digits(c, g.score, W / 2, 238, 13, white);
         snprintf(s, sizeof s, "Best: %d", g.best); c.centre(s, W / 2, 342, 21, soft);
-        c.centre("Press A or tap to try again", W / 2, 376, 19, soft);
+        const int have = unlockedCount(g.best);
+        if (g.unlocked > 1)         snprintf(s, sizeof s, "%d new skins unlocked!", g.unlocked);
+        else if (g.unlocked == 1)   snprintf(s, sizeof s, "New skin: %s!", SKINS[have - 1].name);
+        else if (have < SKIN_COUNT) snprintf(s, sizeof s, "Next skin at %d", SKINS[have].need);
+        else                        snprintf(s, sizeof s, "Every skin unlocked!");
+        c.centre(s, W / 2, 374, 20, g.unlocked ? gold : soft);
+        c.centre("Press A or tap to try again", W / 2, 410, 19, soft);
     } else digits(c, g.score, W / 2, 48, 11, white);
 }
 } // namespace draw

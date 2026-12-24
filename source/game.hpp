@@ -24,6 +24,14 @@ constexpr float HIT_W = 40, HIT_H = 24;   // smaller than the picture, to be kin
 constexpr int   TRUNK = 46, COUNT = 3;
 constexpr float STEP = 1.0f / 120;
 
+// ---- Skins: looks only, they all fly the same. Unlocked by best score. -----
+struct SkinInfo { const char* name; int need; };
+constexpr SkinInfo SKINS[] = {
+    {"Rosie", 0}, {"Azure", 5}, {"Prickle", 10}, {"Ember", 20},
+    {"Bones", 30}, {"Robo", 45}, {"Goldie", 65}, {"Prism", 100}};
+constexpr int SKIN_COUNT = sizeof(SKINS) / sizeof(SKINS[0]);
+constexpr float COUNTDOWN = 1.5f;   // 3, 2, 1 after a pause
+
 enum class State { Ready, Playing, Paused, Dead };
 struct Box { float x, y, w, h; };
 struct Cactus { float x = 0, top = 0, gap = 0; uint32_t look = 0; bool passed = false; };
@@ -34,8 +42,15 @@ struct Game {
     float  y = 300, vy = 0, scroll = 0, clock = 0, sinceFlap = 9, sinceDeath = 0, sky = 0, left = 0;
     int    score = 0, best = 0;
     bool   newBest = false;
+    int    skin = 0;          // the one you fly as, always unlocked
+    int    browse = 0;        // the one shown in the picker, may be locked
+    int    unlocked = 0;      // how many skins the last run unlocked
+    float  resume = 0;        // countdown after a pause
     uint32_t rng = 1;
 };
+
+inline bool isUnlocked(int skin, int best) { return skin >= 0 && skin < SKIN_COUNT && best >= SKINS[skin].need; }
+inline int  unlockedCount(int best) { int n = 0; for (int i = 0; i < SKIN_COUNT; ++i) n += isUnlocked(i, best); return n; }
 
 inline uint32_t rnd(Game& g) { g.rng ^= g.rng << 13; g.rng ^= g.rng >> 17; g.rng ^= g.rng << 5; return g.rng; }
 inline float gapFor(int score)   { return std::max(GAP_MIN, GAP_MAX - score * GAP_STEP); }
@@ -52,8 +67,9 @@ inline void place(Game& g, Cactus& c, float x, float previousMiddle) {
 inline void reset(Game& g, uint32_t seed) {
     const int best = g.best;
     const float scroll = g.scroll;
+    const int skin = g.skin;
     g = Game{};
-    g.best = best; g.scroll = scroll; g.rng = seed ? seed : 1;
+    g.best = best; g.scroll = scroll; g.skin = g.browse = skin; g.rng = seed ? seed : 1;
     float middle = 320;
     for (int i = 0; i < COUNT; ++i) { place(g, g.cacti[i], W + 170 + i * SPACING, middle); middle = g.cacti[i].top + g.cacti[i].gap / 2; }
 }
@@ -86,7 +102,10 @@ inline bool hits(const Game& g) {
 
 inline void step(Game& g) {
     g.clock += STEP; g.sinceFlap += STEP;
-    if (g.state == State::Paused) return;
+    if (g.state == State::Paused) {
+        if (g.resume > 0 && (g.resume -= STEP) <= 0) { g.resume = 0; g.state = State::Playing; }
+        return;
+    }
     if (g.state == State::Dead) {
         g.sinceDeath += STEP;
         g.vy = std::min(MAX_FALL * 1.4f, g.vy + GRAVITY * STEP);
@@ -114,14 +133,28 @@ inline void step(Game& g) {
     g.sky = std::min(want, g.sky + STEP * 0.7f);
     if (g.y > GROUND - 14 || hits(g)) {
         g.state = State::Dead; g.sinceDeath = 0; g.vy = -260;
+        g.unlocked = unlockedCount(std::max(g.best, g.score)) - unlockedCount(g.best);
         if (g.score > g.best) { g.best = g.score; g.newBest = true; }
     }
+}
+
+inline void pause(Game& g) {                                           // also cancels a countdown
+    if (g.state == State::Playing || g.state == State::Paused) { g.state = State::Paused; g.resume = 0; }
+}
+inline void togglePause(Game& g) {
+    if (g.state == State::Paused && g.resume <= 0) g.resume = COUNTDOWN;
+    else pause(g);
+}
+inline void browse(Game& g, int by) {                                  // pick a skin before a run
+    if (g.state != State::Ready) return;
+    g.browse = (g.browse + by + SKIN_COUNT) % SKIN_COUNT;
+    if (isUnlocked(g.browse, g.best)) g.skin = g.browse;
 }
 
 // Fixed steps, so the game plays the same however fast the screen draws.
 inline void advance(Game& g, float seconds) {
     if (seconds > 0.35f) {                                             // overlay was hidden or stalled
-        if (g.state == State::Playing) g.state = State::Paused;
+        pause(g);
         return;
     }
     g.left += std::max(0.0f, seconds);
@@ -130,11 +163,12 @@ inline void advance(Game& g, float seconds) {
 
 inline void press(Game& g, uint32_t seed) {
     if (g.state == State::Dead) { if (g.sinceDeath > 0.7f) reset(g, seed); return; }
-    if (g.state == State::Ready || g.state == State::Paused) g.state = State::Playing;
+    if (g.state == State::Paused) { if (g.resume <= 0) g.resume = COUNTDOWN; return; }
+    g.state = State::Playing;
     g.vy = FLAP; g.sinceFlap = 0;
 }
 
-// ---- Best score ------------------------------------------------------------
+// ---- Saved numbers (best score and chosen skin) ------------------------------------------------------------
 inline bool readBest(int& out, const char* path) {
     FILE* f = fopen(path, "rb"); if (!f) return false;
     int v = 0, check = 0;

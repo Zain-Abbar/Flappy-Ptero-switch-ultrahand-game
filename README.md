@@ -14,10 +14,20 @@ pterodactyl between the cacti.
 ## Playing
 
 - **A**, **Up**, **ZR** or a tap: flap. **B**: leave.
+- **+**: pause, with a 3-2-1 countdown when you carry on. You can also tap Pause.
+- **Left / Right** on the title screen: choose a skin.
 - The sky changes every 10 points, and it slowly gets faster and tighter.
 - The game underneath keeps running, so pause it first.
 
-Install: get the zip from the [latest release](../../releases/latest), unzip it, and
+## Skins
+
+Eight skins, unlocked by your best score. They only change how you look.
+
+![The eight skins and the scores that unlock them](screenshots/skins.png)
+
+## Installing
+
+Get the zip from the [latest release](../../releases/latest), unzip it, and
 copy the `switch` folder to the root of your SD card, merging it
 with the one there. Needs up-to-date Atmosphere, nx-ovlloader and Ultrahand.
 Remove: delete `/switch/.overlays/pteroflap.ovl`. The best score is in `/config/pteroflap`.
